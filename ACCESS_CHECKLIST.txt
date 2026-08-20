@@ -1,0 +1,25 @@
+BELLINGHAM BASHERS S2 — FULL CONTROL HANDOFF CHECKLIST
+
+[ ] GitHub repo access granted
+[ ] GitHub branch push tested
+[ ] Vercel project access granted
+[ ] Preview deployment permission verified
+[ ] Production deployment permission verified
+[ ] Vercel logs accessible
+[ ] Vercel environment variables accessible if intended
+[ ] Supabase project access granted
+[ ] Database/schema accessible
+[ ] Edge Functions accessible
+[ ] Edge Function deployment permission verified
+[ ] Supabase logs accessible
+[ ] Auth/Storage permissions verified if needed
+[ ] Developer uses THEIR OWN credentials
+[ ] No owner password shared
+[ ] No GitHub PAT committed
+[ ] No Vercel token committed
+[ ] No Supabase service_role key committed
+[ ] No database password committed
+[ ] Current production source captured in Git
+[ ] Production releases tagged
+[ ] CHANGELOG maintained
+[ ] Rollback path verified
