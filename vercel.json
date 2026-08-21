@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "https://sypbqpkvwzzvazcpjptu.supabase.co/functions/v1/bashers-app"
+    }
+  ]
+}

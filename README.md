@@ -25,6 +25,24 @@ https://sypbqpkvwzzvazcpjptu.supabase.co/functions/v1/bashers-app
 The Vercel project is a thin loader in front of that function, so a Vercel
 deployment alone does not contain the app.
 
+That loader is `vercel.json`, which rewrites every path to the Edge Function:
+
+```
+https://bashers-tournament.vercel.app/*
+        -> https://sypbqpkvwzzvazcpjptu.supabase.co/functions/v1/bashers-app
+```
+
+It is a rewrite rather than a redirect, so the `vercel.app` address stays in the
+address bar. Only the HTML is proxied; the page's own calls go straight to
+Supabase from the browser via the absolute `SB` base defined in the artifact
+(`/rest/v1/...` and `/functions/v1/...`), which the Edge Functions allow with
+`Access-Control-Allow-Origin: *`. Nothing in the page assumes same-origin, which
+is what makes the proxy safe.
+
+Until 2026-08-21 this file did not exist and the production URL answered every
+request with `404 NOT_FOUND`, while the app itself was reachable only at the
+Edge Function URL.
+
 Two consequences drive everything below:
 
 - **The UI ships by rewriting database rows**, not by deploying code.
@@ -36,6 +54,7 @@ Two consequences drive everything below:
 
 | Path | What it is |
 | --- | --- |
+| `vercel.json` | The Vercel loader: rewrites all paths to the Edge Function. |
 | `app/bashers-app.html` | The editable UI artifact. **Change this.** |
 | `app/bashers-app.v60-baseline.html` | The artifact as deployed at v60, for anchor checking. Do not edit. |
 | `supabase/functions/bashers-app/index.ts` | The deployed Edge Function (v60), including the patch chain. |
