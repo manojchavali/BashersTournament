@@ -75,3 +75,23 @@ chars), matching the live artifact.
 Restore was tested on a scratch key rather than assumed: a chunk was corrupted
 with same-length content, `restore_app_artifact()` was called, and the digest
 returned to its original value.
+
+## Not deployed: bashers-app-backup
+
+`supabase/functions/bashers-app-backup/index.ts` is written but **has never been
+deployed or run**. There is currently no backup URL.
+
+It exists because cloning the main function is impractical: `bashers-app` is
+1.7MB, almost all of it embedded images, and the deploy tool takes the source as
+a literal argument. Its *output*, however, is a self-contained page that pulls
+live data from Supabase at runtime, so this function caches that output instead
+and serves it. `GET` returns the cached snapshot; `POST` with an admin PIN
+refreshes it from the main function, keeping the previous snapshot if the fetch
+looks wrong so a broken main app cannot overwrite a good backup.
+
+Before trusting it: deploy with `verify_jwt=false`, POST once with an admin PIN
+to seed the snapshot, then confirm a GET returns the app and not the 503
+placeholder.
+
+The tested rollback (`select * from restore_app_artifact();`, see `ROLLBACK.md`)
+is unaffected and remains the working recovery path.
