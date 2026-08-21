@@ -35,6 +35,70 @@ toward League standings. Its round was changed to `Friendly`, which excludes it
 from the table while preserving its 55 events and 57 audit rows. To restore it:
 `update matches set round='League' where match_no=188;`
 
+## 2026-08-21 — roster Remove could never delete anybody
+
+`Remove` in the roster editor called `tournament-admin/deletePlayer`, which runs
+a plain `delete from players`. That delete was blocked for **every one of the 33
+players**, so the button had never worked for this season.
+
+Two separate things blocked it, and the first hid the second:
+
+| Blocker | Effect |
+| --- | --- |
+| `private.guard_live_core_delete()` (BEFORE DELETE on `players`) | Raised 42501 for any player attached to the **active season** — i.e. all of them. The raw text `Live-data protection blocked this deletion` was surfaced in a toast. |
+| `ON DELETE RESTRICT` from `player_waiver_signatures`, `player_contacts`, `player_profiles` | Would still have failed for the 9 players who have signed a waiver, even with the guard lifted. |
+
+Reproduced on a scratch player before anything was changed, rather than inferred
+from the code.
+
+### What changed
+
+Only the `players` branch of `private.guard_live_core_delete()`. It protected the
+whole roster in order to protect the few records that actually matter; it now
+protects exactly those and lets everything else through, which is the schema's
+own declaration — `RESTRICT` means the row must survive, while `match_events`
+(`SET NULL`) and lineups/status/votes (`CASCADE`) are dependants the schema
+already marks as safe to clean up. A waiver-signed player is refused by name with
+a message pointing at the "Active member" checkbox. The `admin_codes`, `seasons`,
+`teams` and `matches` branches are byte-for-byte unchanged.
+
+**No Edge Function was redeployed and the UI artifact was not rebuilt.**
+`deletePlayer` already ran the right statement; the database was refusing it. The
+artifact digest is still `3bb8e9f7876fb270b1fabdab50e5e31b`. This was deliberate:
+Edge Functions cannot be invoked from the sandbox that made this change
+(`*.supabase.co` is 403 at the egress proxy), so the fix was put where it could
+be tested end-to-end instead of where it could only be hoped at.
+
+### Remove vs Active member
+
+These stayed distinct, and that drove the design. The Edge Function's v46 patch
+injects an "Active member" checkbox beside each Remove button. Remove takes a
+player off the roster; Active member keeps them on it while marking them
+unavailable. Making Remove a soft delete would have collapsed the two, and doing
+that *plus* filtering `load()` on `active` would have made unchecking the box
+hide a player with no way back.
+
+### Verified
+
+Every probe ran inside a transaction that always rolls back, so nothing could
+persist even if a guard let a delete through:
+
+- plain roster player — deleted (the fix)
+- waiver-signed player — refused by name, player and signature both kept
+- active season, active-season team, active-season match, admin code — all still blocked
+- guard re-arms: a bare delete is blocked again immediately afterwards
+
+Counts after the work are unchanged: 33 players, 9 waiver signatures, 5 teams,
+15 matches, 3 seasons, 7 admin codes.
+
+### Rejected: a service_role-only RPC
+
+An earlier revision added `public.delete_roster_player()`, a `SECURITY DEFINER`
+door through the blanket guard. It worked, but it left the guard wrong and added
+a second way to delete a player, and `SECURITY DEFINER` in `public` is what the
+two existing `anon_security_definer_function_executable` advisories are already
+complaining about. It was dropped in the same migration that fixed the guard.
+
 ## Source mirroring
 
 `supabase/functions/bashers-app/index.ts` and `supabase/functions/scorer-live/index.ts`
@@ -43,6 +107,13 @@ match what is deployed. `supabase/functions/match-admin/` currently holds only
 v8 `index.ts` has not been mirrored back into the repo yet. Retrieve it with the
 Supabase MCP `get_edge_function` tool (or `supabase functions download match-admin`)
 before making further changes to that function.
+
+`supabase/functions/tournament-admin/` is likewise absent. That function owns
+login, roster edits, teams, seasons and access codes, so it is the worst one to
+re-create from memory; retrieve it the same way. It was read in full during the
+2026-08-21 roster-delete work and deliberately **not** committed, because a
+hand-transcribed copy that cannot be diffed against the deployed source is worse
+than no copy — someone would eventually deploy it.
 
 ## 2026-08-21 17:43-17:58 — incident: 500 on every page load
 
