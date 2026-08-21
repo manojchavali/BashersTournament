@@ -1,0 +1,45 @@
+# Deployment log
+
+Production project: Supabase `sypbqpkvwzzvazcpjptu`, Vercel `bellingham-bashers-s2`.
+
+- App URL: https://bellingham-bashers-s2.vercel.app
+- Edge Function URL: https://sypbqpkvwzzvazcpjptu.supabase.co/functions/v1/bashers-app
+
+## 2026-08-21 — capped set format, standings, round picker
+
+Set format for the whole event: **best of 3, sets to 15, hard cap at 17**.
+
+| Component | Version | Change |
+| --- | --- | --- |
+| migration `set_format_cap` | applied | Added `matches.points_cap`, `set_is_complete()`, rewrote `finish_match_set()`. Set all matches to 3 / 15 / 15 / cap 17. |
+| `scorer-live` | v5 | `setRequirement()` honours the cap; finish-set error text names it. |
+| `match-admin` | v8 | Accepts `bestOf` / `pointsToWin` / `decidingPoints` / `pointsCap` on create and update; `allowedRound` gained Qualifier, Eliminator, Playoff; five-team auto-setup now writes 15 / 15 / cap 17. |
+| `bashers-app` artifact | rows in `frontend_artifacts_runtime` | Standings table with PF/PA/Diff, per-match Sets/Points/Cap editor, target shown on the live scoring card, corrected round picker. |
+
+### Why the cap needed a schema change
+
+The pre-existing rule was win-by-two with no ceiling. Adding a 17 ceiling on top
+of that makes 16-16 unplayable: every further point leaves the set unfinishable
+(lead below two) while `scorer-live` already refuses to add points once a side
+is at or past the target. `set_is_complete()` resolves it by ending the set the
+moment either side reaches the cap.
+
+Verified in the database against a scratch match: 16-16 refused, 17-16 finished
+and recorded as `17-16`, a following 15-13 completed the match 2-0 to the
+correct winner. The scratch match and its events were deleted afterwards.
+
+### Data note
+
+Match 188 was a test match left `complete` with `round='League'`, so it counted
+toward League standings. Its round was changed to `Friendly`, which excludes it
+from the table while preserving its 55 events and 57 audit rows. To restore it:
+`update matches set round='League' where match_no=188;`
+
+## Source mirroring
+
+`supabase/functions/bashers-app/index.ts` and `supabase/functions/scorer-live/index.ts`
+match what is deployed. `supabase/functions/match-admin/` currently holds only
+`set_format_patch.ts`, the reference copy of the validation added in v8; the full
+v8 `index.ts` has not been mirrored back into the repo yet. Retrieve it with the
+Supabase MCP `get_edge_function` tool (or `supabase functions download match-admin`)
+before making further changes to that function.
