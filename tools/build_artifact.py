@@ -20,6 +20,9 @@ Usage:
 import argparse
 import base64
 import gzip
+import io
+
+import hashlib
 import pathlib
 import sys
 
@@ -35,7 +38,15 @@ def main() -> int:
     args = parser.parse_args()
 
     html = SOURCE.read_text(encoding="utf-8")
-    payload = base64.b64encode(gzip.compress(html.encode("utf-8"), 9)).decode("ascii")
+
+    # mtime=0 keeps the gzip byte-identical across rebuilds. gzip.compress()
+    # stamps the current time into the header, so the same HTML would otherwise
+    # produce a different digest every run and the post-deploy md5 check below
+    # could never be trusted.
+    buffer = io.BytesIO()
+    with gzip.GzipFile(fileobj=buffer, mode="wb", compresslevel=9, mtime=0) as handle:
+        handle.write(html.encode("utf-8"))
+    payload = base64.b64encode(buffer.getvalue()).decode("ascii")
 
     # A corrupted artifact takes production down, so prove the round trip here.
     restored = gzip.decompress(base64.b64decode(payload)).decode("utf-8")
@@ -65,6 +76,20 @@ def main() -> int:
     (OUT_DIR / "upsert_artifact.sql").write_text(sql, encoding="utf-8")
     print(f"html={len(html)} b64={len(payload)} parts={len(parts)}")
     print(f"wrote {OUT_DIR / 'upsert_artifact.sql'}")
+
+    # Checking the SQL file proves nothing about what actually landed. A single
+    # mangled chunk keeps the total length intact and still breaks gunzip, which
+    # takes the app down with a 500, so compare this digest against the stored
+    # rows after running the SQL.
+    digest = hashlib.md5(payload.encode("ascii")).hexdigest()
+    print()
+    print(f"expected md5 of the stored payload: {digest}")
+    print("after deploying, confirm the database agrees:")
+    print("  select md5(string_agg(payload,'' order by part_no))")
+    print(f"  from frontend_artifacts_runtime where artifact_key='{ARTIFACT_KEY}';")
+    print("a mismatch means the write was corrupted - find the bad chunk with:")
+    print("  select part_no, md5(payload) from frontend_artifacts_runtime")
+    print(f"  where artifact_key='{ARTIFACT_KEY}' order by part_no;")
     return 0
 
 

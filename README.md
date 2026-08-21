@@ -64,13 +64,28 @@ python3 tools/build_artifact.py     # -> build/upsert_artifact.sql
 ```
 
 Then run `build/upsert_artifact.sql` against the project (SQL editor, or the
-Supabase MCP connector). Confirm afterwards that the stored parts match what you
-built:
+Supabase MCP connector).
+
+**Always verify the write.** `build_artifact.py` prints the md5 the stored
+payload should have; compare it against the database:
 
 ```sql
 select count(*) as parts, md5(string_agg(payload,'' order by part_no)) as md5
 from frontend_artifacts_runtime where artifact_key='bashers_revised_gzip_b64';
 ```
+
+Checking only the length is not enough. A chunk can be corrupted in transit and
+still have the right length, which leaves the total length and the visible tail
+looking correct while `gunzipSync` fails inside the Edge Function and every page
+load returns 500. That has happened. If the digests disagree, find the bad chunk:
+
+```sql
+select part_no, md5(payload) from frontend_artifacts_runtime
+where artifact_key='bashers_revised_gzip_b64' order by part_no;
+```
+
+and re-write just that row. The build is reproducible (the gzip is stamped with
+`mtime=0`), so rebuilding from the same HTML always yields the same digest.
 
 To roll back, re-run the same flow against
 `app/bashers-app.v60-baseline.html`.

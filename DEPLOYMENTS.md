@@ -43,3 +43,19 @@ match what is deployed. `supabase/functions/match-admin/` currently holds only
 v8 `index.ts` has not been mirrored back into the repo yet. Retrieve it with the
 Supabase MCP `get_edge_function` tool (or `supabase functions download match-admin`)
 before making further changes to that function.
+
+## 2026-08-21 17:43-17:58 — incident: 500 on every page load
+
+The artifact upsert wrote a corrupted `part_no = 2`. The chunk had the correct
+length but different content, so the reassembled base64 was invalid and
+`gunzipSync` threw inside the Edge Function, which returned its catch-all 500
+for roughly fifteen minutes.
+
+The post-deploy check at the time compared total length and the trailing
+characters, both of which a same-length corruption preserves, so the bad write
+looked fine. Re-writing part 2 restored service immediately.
+
+Prevention: `build_artifact.py` now gzips with `mtime=0` so a rebuild is
+byte-reproducible, and prints the md5 the stored payload must have. Compare that
+digest to `md5(string_agg(payload,'' order by part_no))` after every deploy —
+length alone does not catch this.
