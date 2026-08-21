@@ -1,9 +1,52 @@
 # Deployment log
 
-Production project: Supabase `sypbqpkvwzzvazcpjptu`, Vercel `bellingham-bashers-s2`.
+Production project: Supabase `sypbqpkvwzzvazcpjptu`, Vercel `bashers-tournament`
+(`prj_OexirLcJOOBfWSkpxFrOnYr3UbwK`, team `manojchavalis-projects`).
 
-- App URL: https://bellingham-bashers-s2.vercel.app
+- **App URL: https://bashers-tournament.vercel.app** — the one to open in a browser
 - Edge Function URL: https://sypbqpkvwzzvazcpjptu.supabase.co/functions/v1/bashers-app
+  — the origin, but **it does not render in a browser**; see 2026-08-21 below
+
+Earlier revisions of this file named Vercel `bellingham-bashers-s2` at
+`https://bellingham-bashers-s2.vercel.app`. That is the original owner's project
+and is not in this account; the handoff docs still point at it.
+
+## 2026-08-21 — the app URL now renders
+
+`https://bashers-tournament.vercel.app` returned `404 NOT_FOUND` on every
+request: the repo had no page and no `vercel.json`, so the builds that pushes
+triggered were deploying nothing. Adding a rewrite to the Edge Function fixed
+the 404 but produced a page that showed its own source as text.
+
+**Supabase does not let an Edge Function serve renderable HTML.** Its gateway
+overrides whatever the function sets and returns:
+
+```
+content-type: text/plain
+x-content-type-options: nosniff
+content-security-policy: default-src 'none'; sandbox
+```
+
+`bashers-app` sets `text/html; charset=utf-8`; the gateway replaces it. Confirmed
+against the origin directly with a throwaway probe function rather than inferred:
+`server: cloudflare`, the function's own `X-Bashers-App` header present, and
+`content-type` already `text/plain` before Vercel saw it.
+
+This means the Edge Function URL **has never been able to render the app in a
+browser**, independent of Vercel, and a `vercel.json` rewrite inherits the
+problem because it proxies those headers verbatim.
+
+`api/app.js` is the fix: it fetches the function and re-emits the body under its
+own `text/html`, deliberately not copying the upstream `content-type`, `nosniff`
+or CSP. `vercel.json` rewrites every path to it.
+
+Production now answers with `content-type: text/html; charset=utf-8`, no
+`nosniff` and no `sandbox` CSP, and a complete document ending in `</html>`.
+
+**Check the headers, not the status code.** The broken version also returned
+`200` with correct HTML in the body; the status and the markup were identical
+and only the `content-type` differed. That is exactly how it got reported as
+working the first time.
 
 ## 2026-08-21 — capped set format, standings, round picker
 
