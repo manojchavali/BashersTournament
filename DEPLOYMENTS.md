@@ -11,6 +11,52 @@ Earlier revisions of this file named Vercel `bellingham-bashers-s2` at
 `https://bellingham-bashers-s2.vercel.app`. That is the original owner's project
 and is not in this account; the handoff docs still point at it.
 
+## 2026-08-21 — Matches page was unstyled, not just tight
+
+The schedule cards were reported as "close to each other and not user
+friendly". The gap was only part of it. The patch chain introduces `.vsCard`
+and its children but never gives them base styles, so the cards had **no
+padding, no border, no radius**, and `.vsTop` had **no gap**:
+
+- "Court 1" and "7:00 PM" rendered touching, reading as `Court 17:00 PM`
+- text ran to the card edges
+- `.vsTeams` carried `grid-template-columns` and `gap` but **no `display:grid`**,
+  so the two teams and the "VS" stacked full-width instead of facing each
+  other, tripling every card's height
+
+Fixed by adding the missing base styles to `app/bashers-app.html`, all scoped
+to `#matchesList` so nothing else that reuses those class names is touched.
+Only `#matchesList{gap}` needed `!important` (the chain sets `gap:11px!important`,
+so `body #matchesList` wins on specificity); everything else sets properties no
+patch defines, so plain rules apply despite the artifact loading first.
+
+**No Edge Function redeploy** — the fix ships in the artifact, which is why it
+was done in CSS rather than by editing the patch chain (`bashers-app` is 1.7MB,
+almost all embedded images).
+
+### How it was verified
+
+The repo had no way to see the shipped page, so this change was made against
+the real one. `build/production.html` is what the live URL actually serves;
+Chromium renders it with the network stubbed from real Season 3 data, which is
+how the missing `display:grid` was found rather than guessed at.
+
+Before deploying, the repo artifact was proven to match what was deployed: its
+entire 16,379-char `<style>` block appears verbatim in the live page and every
+feature marker matches by count. The digests differ only because gzip output is
+not identical across zlib builds — the compressed length is byte-identical.
+
+### How it was deployed
+
+Written to `bashers_revised_gzip_b64_staging` first, digest checked there, then
+promoted with an in-database copy, so a corrupted paste could never reach the
+live key. That is the failure mode that caused the 17:43 outage.
+
+- new live digest `1df16bef7368719ce71a0e95d98445ca` (5 parts, 22636 chars)
+- backup left at `3bb8e9f7876fb270b1fabdab50e5e31b`, i.e. the **pre-change**
+  version, so `select * from restore_app_artifact();` rolls this back. Do not
+  re-bless the backup until the page has been seen on a real device.
+
 ## 2026-08-21 — the app URL now renders
 
 `https://bashers-tournament.vercel.app` returned `404 NOT_FOUND` on every
