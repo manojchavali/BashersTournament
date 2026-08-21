@@ -25,23 +25,46 @@ https://sypbqpkvwzzvazcpjptu.supabase.co/functions/v1/bashers-app
 The Vercel project is a thin loader in front of that function, so a Vercel
 deployment alone does not contain the app.
 
-That loader is `vercel.json`, which rewrites every path to the Edge Function:
+That loader is `api/app.js`, with `vercel.json` rewriting every path to it:
 
 ```
 https://bashers-tournament.vercel.app/*
-        -> https://sypbqpkvwzzvazcpjptu.supabase.co/functions/v1/bashers-app
+        -> api/app.js  -> https://sypbqpkvwzzvazcpjptu.supabase.co/functions/v1/bashers-app
 ```
 
-It is a rewrite rather than a redirect, so the `vercel.app` address stays in the
-address bar. Only the HTML is proxied; the page's own calls go straight to
-Supabase from the browser via the absolute `SB` base defined in the artifact
-(`/rest/v1/...` and `/functions/v1/...`), which the Edge Functions allow with
+**The Edge Function URL cannot render the app in a browser, and a plain rewrite
+to it cannot either.** Supabase's gateway overrides whatever the function sets
+and returns HTML from `*.supabase.co` as:
+
+```
+content-type: text/plain
+x-content-type-options: nosniff
+content-security-policy: default-src 'none'; sandbox
+```
+
+That is their abuse protection for the shared domain. `bashers-app` sets
+`text/html; charset=utf-8` and the gateway replaces it. The browser then prints
+the source instead of rendering it — `nosniff` forbids it from correcting the
+type — and the `sandbox` CSP would block every script even if it did render.
+
+A `vercel.json` rewrite proxies those headers through verbatim, so it inherits
+the whole problem. `api/app.js` exists to strip them: it fetches the function
+and re-emits the body under its own `text/html`, deliberately not copying the
+upstream `content-type`, `nosniff` or CSP. Verify with the headers, not the
+status code — the broken version also returns `200` with the correct HTML in the
+body.
+
+Only the HTML is proxied; the page's own calls go straight to Supabase from the
+browser via the absolute `SB` base defined in the artifact (`/rest/v1/...` and
+`/functions/v1/...`), which the Edge Functions allow with
 `Access-Control-Allow-Origin: *`. Nothing in the page assumes same-origin, which
 is what makes the proxy safe.
 
-Until 2026-08-21 this file did not exist and the production URL answered every
-request with `404 NOT_FOUND`, while the app itself was reachable only at the
-Edge Function URL.
+`no-store` is deliberate: the UI ships by rewriting database rows, so a cached
+copy at the edge would keep serving the previous artifact after a deploy.
+
+Until 2026-08-21 no loader existed and the production URL answered every request
+with `404 NOT_FOUND`.
 
 Two consequences drive everything below:
 
@@ -54,7 +77,8 @@ Two consequences drive everything below:
 
 | Path | What it is |
 | --- | --- |
-| `vercel.json` | The Vercel loader: rewrites all paths to the Edge Function. |
+| `api/app.js` | The Vercel loader: proxies the Edge Function under a renderable `text/html`. |
+| `vercel.json` | Rewrites all paths to `api/app.js`. |
 | `app/bashers-app.html` | The editable UI artifact. **Change this.** |
 | `app/bashers-app.v60-baseline.html` | The artifact as deployed at v60, for anchor checking. Do not edit. |
 | `supabase/functions/bashers-app/index.ts` | The deployed Edge Function (v60), including the patch chain. |
