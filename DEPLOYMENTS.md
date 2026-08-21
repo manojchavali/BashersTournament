@@ -59,3 +59,19 @@ Prevention: `build_artifact.py` now gzips with `mtime=0` so a rebuild is
 byte-reproducible, and prints the md5 the stored payload must have. Compare that
 digest to `md5(string_agg(payload,'' order by part_no))` after every deploy —
 length alone does not catch this.
+
+## 2026-08-21 — rollback safety net
+
+Added `backup_app_artifact()`, `restore_app_artifact()` and
+`app_artifact_status()` (migration `20260821_artifact_backup_and_restore.sql`).
+The live artifact is mirrored under `bashers_revised_gzip_b64_backup`; promoting
+it back is `select * from restore_app_artifact();`. The copy runs inside the
+database, so no payload crosses the wire and it cannot be corrupted the way a
+pasted deploy can. See `ROLLBACK.md`.
+
+Backup blessed at digest `3bb8e9f7876fb270b1fabdab50e5e31b` (5 parts, 21880
+chars), matching the live artifact.
+
+Restore was tested on a scratch key rather than assumed: a chunk was corrupted
+with same-length content, `restore_app_artifact()` was called, and the digest
+returned to its original value.
