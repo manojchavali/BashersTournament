@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+.vercel
+.supabase
+node_modules
+build/
+.DS_Store
