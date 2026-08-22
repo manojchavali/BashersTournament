@@ -11,6 +11,61 @@ Earlier revisions of this file named Vercel `bellingham-bashers-s2` at
 `https://bellingham-bashers-s2.vercel.app`. That is the original owner's project
 and is not in this account; the handoff docs still point at it.
 
+## 2026-08-21 — PIN keyboard, and the Matches page duplication
+
+### The PIN box only offered a numeric keypad
+
+`#pin` shipped as `inputmode="numeric"`, so a phone offered digits only and the
+new alphanumeric PINs could not be typed at all. Three more PIN fields had the
+same problem, and their placeholders said "4–8 digit PIN" while the backend
+rule is `[A-Z0-9]{4,12}`: `#accessPin`, `#myNewPin` and the per-captain
+`data-resetpin`. All four are now `inputmode="text"` with
+`autocapitalize="characters"` and corrected placeholders. The six genuinely
+numeric fields (match no, points, cap, season no) were left alone.
+
+The Game Center login was never affected — its `#gcPin` already had
+`inputmode="text"` and validates `/^[A-Za-z0-9]{4,12}$/` — so it was the
+working way in while this was broken.
+
+### The Matches page showed everything twice
+
+Same root cause as the card styling: **the v40 patch introduces classes and
+never gives them CSS.**
+
+- `.matchSubHiddenV40` is toggled by `setMatchTabV40()` to switch between the
+  "Match Schedule" and "Road to Final" sub-tabs, but **had no rule at all**, so
+  both panels rendered at once — 29 match cards stacked on one page — and the
+  tab buttons looked dead.
+- The same patch builds a replacement bracket (`#roadMapV40`) and leaves the
+  artifact's original `#bracket` beside it, so the playoff rounds were listed
+  twice and `#bracket` repeated all 14 matches already shown above.
+- The sub-tab buttons had no layout either, so the label ran straight into its
+  caption: "Match ScheduleCourts, times & officials", with no selected state.
+
+Three rules fix all of it: hide the inactive panel, retire the superseded
+`#bracket`, and lay the buttons out with a visible `.on` state.
+
+Verified on the deployed bytes, visibility-aware rather than by counting DOM
+nodes: Schedule shows 15 cards, no bracket, no repeated headings; Road shows
+the 4 playoff stages and no match cards.
+
+### A corrupted chunk, caught by staging
+
+The first attempt at the PIN deploy failed its staging digest: same length,
+different content, isolated to part 1. Re-sending that part reproduced the
+identical wrong bytes, so the fault was in reproducing a 5,200-character blob
+whose prefix and suffix match, not in the transfer.
+
+Binary-searching with `md5(substr(payload,...))` narrowed it to a single
+65-character window at offset 3510, which `overlay()` patched in place. **The
+live key was never touched.** Worth repeating for any future deploy: stage,
+compare per-part md5, and repair with `overlay()` rather than re-sending a
+whole chunk.
+
+- live digest after the PIN fix `9f72b99ea3f851200aa8b11906dbe0a6`
+- live digest after the duplication fix `eb3415219df9c6bafdcbf159232be2a3` (5 parts, 23528 chars)
+- backup still `3bb8e9f7876fb270b1fabdab50e5e31b`, now several changes behind
+
 ## 2026-08-21 — schedule moved to a 1 PM start; login PIN prefill removed
 
 ### Schedule
