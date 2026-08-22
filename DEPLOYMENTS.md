@@ -11,6 +11,49 @@ Earlier revisions of this file named Vercel `bellingham-bashers-s2` at
 `https://bellingham-bashers-s2.vercel.app`. That is the original owner's project
 and is not in this account; the handoff docs still point at it.
 
+## 2026-08-21 — admin delete access for teams, matches, seasons, access codes
+
+`Remove` failed the same way the roster one did everywhere else in the admin
+console, because `guard_live_core_delete()` blanket-blocked every core row
+belonging to the active season. The Edge Functions already gate these on
+`role='admin'` and already carry the sensible checks (`deleteTeam` refuses a team
+used in a match; `deleteSeason` refuses the active season or one with a live
+match), so the database was refusing operations the app had already authorised.
+
+The guard now defers to the schema and the app, keeping only three interlocks.
+Each blocks one action that cannot be undone during a tournament — none of them
+limits admin power in normal use:
+
+| Interlock | Why |
+| --- | --- |
+| the **active** season | cascades to every team **and player** in it |
+| a **LIVE** match | cascades to its events, sets and audit log — the running score |
+| the **last** active admin login | locks everybody out of the console, with no way back through the UI |
+
+The schema's own `ON DELETE RESTRICT` rules still protect signed waivers,
+contacts and player cards, so an admin cannot destroy signed evidence by
+deleting a team or a season either.
+
+Note there is currently **one** active admin login ("Bashers Admin"), so that
+last interlock is doing real work rather than being theoretical.
+
+### Verified
+
+Every case ran inside a transaction that always rolls back, so nothing could
+persist even where a delete succeeded:
+
+- scheduled match — deleted; **LIVE** match — refused by name
+- archived season — deleted; **active** season — refused by name
+- team with waiver-signed players — refused, evidence kept
+- **last** admin — refused; waiver-signed player — still refused
+
+Afterwards: 3 seasons, 15 matches, 7 access codes, 9 signatures — all unchanged.
+
+### To re-lock before or during the event
+
+Set the `seasons`, `teams` and `matches` branches back to `v_protected := true`,
+or re-apply `20260821_roster_player_delete.sql`, which keeps only the roster fix.
+
 ## 2026-08-21 — Matches page was unstyled, not just tight
 
 The schedule cards were reported as "close to each other and not user
