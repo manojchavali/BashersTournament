@@ -11,6 +11,61 @@ Earlier revisions of this file named Vercel `bellingham-bashers-s2` at
 `https://bellingham-bashers-s2.vercel.app`. That is the original owner's project
 and is not in this account; the handoff docs still point at it.
 
+## 2026-08-21 — schedule moved to a 1 PM start; login PIN prefill removed
+
+### Schedule
+
+Match times are real data in `matches.scheduled_at`, not hardcoded — but nothing
+in the admin console can edit them (no `scheduledAt` field anywhere in the UI),
+which is why they behave as if they were. Shifted every Season 3 match by
+`+1 hour` so the day starts at 1 PM, preserving the 40-minute cadence and the
+longer gap before playoffs:
+
+| Pacific | Court 1 | Court 2 |
+| --- | --- | --- |
+| 1:00 PM | M1 | M2 |
+| 1:40 PM | M3 | M4 |
+| 2:20 PM | M5 | M6 |
+| 3:00 PM | M7 | M8 |
+| 3:40 PM | M9 | M10 |
+| 4:30 PM | M11 Qualifier | M12 Eliminator |
+| 5:10 PM | M13 Playoff | |
+| 5:50 PM | M14 Final | |
+
+`timeOnly()` renders with `toLocaleTimeString` and **no** `timeZone` option, so
+every viewer sees their own local time. M13/M14 store as Aug 23 UTC and still
+display as Saturday evening in Pacific. Verified by rendering the live page in
+Chromium with `timezoneId: 'America/Los_Angeles'`, which showed M1 at 1:00 PM.
+
+**Adding a time editor to the admin console is still open work.** It needs
+`match-admin` to accept `scheduledAt`, so it is an Edge Function change, not an
+artifact one.
+
+### Login PIN prefill
+
+The login box used to type a PIN in for you: tapping a role set
+`$('#pin').value` to a per-role default, so anyone who opened the public URL and
+tapped a role was handed working credentials. Now cleared and focused instead.
+
+All role PINs were rotated at the same time. **The values and the scheme they
+follow are deliberately not recorded in this repo, which is public.** They live
+with the organiser. `admin_codes` stores only SHA-256 hashes, and each PIN was
+checked to resolve to exactly one active login — a collision would make
+`maybeSingle()` error and lock everyone out.
+
+Changing an admin PIN trips `private.guard_admin_access_changes()`. The
+sanctioned way through is its own escape hatch, set transaction-locally:
+
+```sql
+perform set_config('bashers.allow_admin_security_change', 'on', true);
+-- the one update
+perform set_config('bashers.allow_admin_security_change', 'off', true);
+```
+
+- new live artifact digest `976834f8f9be4b3d3a851755bea0a6e4` (5 parts, 22608 chars)
+- backup still at `3bb8e9f7876fb270b1fabdab50e5e31b`, which now predates both
+  the Matches restyle and this change
+
 ## 2026-08-21 — admin delete access for teams, matches, seasons, access codes
 
 `Remove` failed the same way the roster one did everywhere else in the admin
